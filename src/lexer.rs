@@ -25,6 +25,7 @@ pub enum Keyword {
     Requires,
     Ensures,
     Invariant,
+    Repeated,
     True,
     False,
 }
@@ -314,6 +315,7 @@ impl<'a> Lexer<'a> {
             "requires" => Some(Keyword::Requires),
             "ensures" => Some(Keyword::Ensures),
             "invariant" => Some(Keyword::Invariant),
+            "REPEATED" => Some(Keyword::Repeated),
             "true" => Some(Keyword::True),
             "false" => Some(Keyword::False),
             _ => None,

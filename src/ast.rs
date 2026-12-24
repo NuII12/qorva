@@ -21,4 +21,5 @@ pub struct Field {
     pub name: String,
     pub type_name: String,
     pub id: u32,
+    pub repeated: bool,
 }

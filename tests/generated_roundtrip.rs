@@ -151,3 +151,35 @@ fn generated_protocol_metadata_is_available() {
     assert_eq!(all_types::PROTOCOL_NAME, "ALL_TYPES");
     assert_eq!(all_types::PROTOCOL_VERSION, 1);
 }
+
+mod repeated {
+    include!("../generated/repeated.rs");
+}
+
+#[test]
+fn repeated_fields_round_trip() {
+    let original = repeated::Data {
+        numbers: vec![10, 20, 30],
+        names: vec!["Alice".into(), "Bob".into()],
+        payloads: vec![vec![1, 2], vec![3, 4]],
+    };
+
+    let encoded = original.encode().unwrap();
+    let decoded = repeated::Data::decode(&encoded).unwrap();
+
+    assert_eq!(decoded, original);
+}
+
+#[test]
+fn empty_repeated_fields_round_trip() {
+    let original = repeated::Data {
+        numbers: vec![],
+        names: vec![],
+        payloads: vec![],
+    };
+
+    let encoded = original.encode().unwrap();
+    let decoded = repeated::Data::decode(&encoded).unwrap();
+
+    assert_eq!(decoded, original);
+}

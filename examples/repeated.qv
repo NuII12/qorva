@@ -1,0 +1,9 @@
+protocol REPEATED_TEST {
+    version 1
+
+    message DATA {
+        numbers: REPEATED UINT32 @ 1
+        names: REPEATED TEXT @ 2
+        payloads: REPEATED BYTES @ 3
+    }
+}

@@ -101,6 +101,13 @@ impl<'a> Parser<'a> {
 
         self.consume_kind(TokenKind::Colon, "expected ':' after field name")?;
 
+        let repeated = if self.check_keyword(Keyword::Repeated) {
+            self.advance();
+            true
+        } else {
+            false
+        };
+
         let type_name = self.consume_identifier("expected field type")?;
 
         self.consume_kind(TokenKind::At, "expected '@' before field ID")?;
@@ -111,6 +118,7 @@ impl<'a> Parser<'a> {
             name,
             type_name,
             id,
+            repeated,
         })
     }
 

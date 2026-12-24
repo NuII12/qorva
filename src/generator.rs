@@ -22,6 +22,7 @@ struct PreparedField {
     type_name: String,
     rust_type: &'static str,
     id: u32,
+    repeated: bool,
 }
 
 fn map_type(type_name: &str) -> Option<&'static str> {
@@ -153,78 +154,82 @@ fn encode_statement(field: &PreparedField) -> String {
     let id = field.id;
     let name = &field.name;
 
-    match field.type_name.as_str() {
+    let value = if field.repeated {
+        "*value".to_string()
+    } else {
+        format!("self.{}", name)
+    };
+
+    let statement = match field.type_name.as_str() {
         "UINT8" | "UINT16" | "UINT32" | "UINT64" => {
             format!(
-                "::qorva::wire::write_varint_field(
-                    &mut output, {}, self.{} as u64
-                )?;
-",
-                id, name
+                "::qorva::wire::write_varint_field(&mut output, {}, {} as u64)?;\n",
+                id, value
             )
         }
-
         "INT8" | "INT16" | "INT32" | "INT64" => {
             format!(
-                "::qorva::wire::write_varint_field(
-                    &mut output, {}, (self.{} as i64) as u64
-                )?;
-",
-                id, name
+                "::qorva::wire::write_varint_field(&mut output, {}, ({} as i64) as u64)?;\n",
+                id, value
             )
         }
-
         "FLOAT32" => {
+            let expression = if field.repeated {
+                "(*value).to_bits()".to_string()
+            } else {
+                format!("self.{}.to_bits()", name)
+            };
             format!(
-                "::qorva::wire::write_fixed32_field(
-                    &mut output, {}, self.{}.to_bits()
-                )?;
-",
-                id, name
+                "::qorva::wire::write_fixed32_field(&mut output, {}, {})?;\n",
+                id, expression
             )
         }
-
         "FLOAT64" => {
+            let expression = if field.repeated {
+                "(*value).to_bits()".to_string()
+            } else {
+                format!("self.{}.to_bits()", name)
+            };
             format!(
-                "::qorva::wire::write_fixed64_field(
-                    &mut output, {}, self.{}.to_bits()
-                )?;
-",
-                id, name
+                "::qorva::wire::write_fixed64_field(&mut output, {}, {})?;\n",
+                id, expression
             )
         }
-
         "BOOL" => {
             format!(
-                "::qorva::wire::write_varint_field(
-                    &mut output, {}, u64::from(self.{})
-                )?;
-",
-                id, name
+                "::qorva::wire::write_varint_field(&mut output, {}, u64::from({}))?;\n",
+                id, value
             )
         }
-
         "TEXT" => {
+            let expression = if field.repeated {
+                "value.as_bytes()".to_string()
+            } else {
+                format!("self.{}.as_bytes()", name)
+            };
             format!(
-                "::qorva::wire::write_bytes_field(
-                    &mut output, {}, self.{}.as_bytes()
-                )?;
-",
-                id, name
+                "::qorva::wire::write_bytes_field(&mut output, {}, {})?;\n",
+                id, expression
             )
         }
-
         "BYTES" => {
+            let expression = if field.repeated {
+                "value.as_slice()".to_string()
+            } else {
+                format!("self.{}.as_slice()", name)
+            };
             format!(
-                "::qorva::wire::write_bytes_field(
-                    &mut output, {}, &self.{}
-                )?;
-",
-                id, name
+                "::qorva::wire::write_bytes_field(&mut output, {}, {})?;\n",
+                id, expression
             )
         }
-
         _ => unreachable!("types are validated before generation"),
+    };
+
+    if field.repeated {
+        format!("for value in &self.{} {{\n    {}}}\n", name, statement)
+    } else {
+        statement
     }
 }
 
@@ -344,6 +349,7 @@ pub fn generate_rust(program: &Program) -> Result<String, CodegenError> {
                 type_name: field.type_name.clone(),
                 rust_type,
                 id: field.id,
+                repeated: field.repeated,
             });
         }
 
@@ -368,7 +374,13 @@ pub fn generate_rust(program: &Program) -> Result<String, CodegenError> {
         output.push_str(&format!("pub struct {} {{\n", struct_name));
 
         for field in &fields {
-            output.push_str(&format!("    pub {}: {},\n", field.name, field.rust_type));
+            let field_type = if field.repeated {
+                format!("Vec<{}>", field.rust_type)
+            } else {
+                field.rust_type.to_string()
+            };
+
+            output.push_str(&format!("    pub {}: {},\n", field.name, field_type));
         }
 
         output.push_str("}\n\n");
@@ -411,10 +423,17 @@ pub fn generate_rust(program: &Program) -> Result<String, CodegenError> {
         );
 
         for field in &fields {
-            output.push_str(&format!(
-                "        let mut {}: Option<{}> = None;\n",
-                field.name, field.rust_type
-            ));
+            if field.repeated {
+                output.push_str(&format!(
+                    "        let mut {}: Vec<{}> = Vec::new();\n",
+                    field.name, field.rust_type
+                ));
+            } else {
+                output.push_str(&format!(
+                    "        let mut {}: Option<{}> = None;\n",
+                    field.name, field.rust_type
+                ));
+            }
         }
 
         output.push_str(
@@ -434,11 +453,19 @@ pub fn generate_rust(program: &Program) -> Result<String, CodegenError> {
                 wire_type_name(&field.type_name)
             ));
 
-            output.push_str(&format!(
-                "                    {} = Some({});\n",
-                field.name,
-                decode_expression(field)
-            ));
+            if field.repeated {
+                output.push_str(&format!(
+                    "                    {}.push({});\n",
+                    field.name,
+                    decode_expression(field)
+                ));
+            } else {
+                output.push_str(&format!(
+                    "                    {} = Some({});\n",
+                    field.name,
+                    decode_expression(field)
+                ));
+            }
 
             output.push_str("                }\n");
         }
@@ -453,10 +480,14 @@ pub fn generate_rust(program: &Program) -> Result<String, CodegenError> {
         );
 
         for field in &fields {
-            output.push_str(&format!(
-                "            {}: {}.unwrap_or_default(),\n",
-                field.name, field.name
-            ));
+            if field.repeated {
+                output.push_str(&format!("            {}: {},\n", field.name, field.name));
+            } else {
+                output.push_str(&format!(
+                    "            {}: {}.unwrap_or_default(),\n",
+                    field.name, field.name
+                ));
+            }
         }
 
         output.push_str(
