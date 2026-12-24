@@ -1,0 +1,15 @@
+// QORVA's first protocol definition.
+
+protocol PULSE {
+    version 1
+
+    message CONNECT {
+        client_id: UINT64 @ 1
+        username: TEXT @ 2
+    }
+
+    message RESPONSE {
+        session_id: UINT64 @ 1
+        accepted: BOOL @ 2
+    }
+}
