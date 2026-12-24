@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use crate::ast::Program;
+use qorva::wire::validate_field_number;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemanticError {
@@ -23,7 +24,6 @@ const SUPPORTED_TYPES: &[&str] = &[
 
 pub fn analyze(program: &Program) -> Result<(), Vec<SemanticError>> {
     let mut errors = Vec::new();
-
     let protocol = &program.protocol;
 
     if protocol.version == 0 {
@@ -66,11 +66,11 @@ pub fn analyze(program: &Program) -> Result<(), Vec<SemanticError>> {
                 });
             }
 
-            if field.id == 0 {
+            if let Err(error) = validate_field_number(field.id) {
                 errors.push(SemanticError {
                     message: format!(
-                        "message '{}': field '{}' has ID 0; field IDs must be positive",
-                        message.name, field.name
+                        "message '{}': field '{}' has invalid ID: {}",
+                        message.name, field.name, error
                     ),
                 });
             }
@@ -149,7 +149,6 @@ mod tests {
         let source = r#"
             protocol TEST {
                 version 1
-
                 message DATA {
                     value: UINT32 @ 1
                     value: TEXT @ 2
@@ -171,7 +170,6 @@ mod tests {
         let source = r#"
             protocol TEST {
                 version 1
-
                 message DATA {
                     first: UINT32 @ 1
                     second: TEXT @ 1
@@ -193,7 +191,6 @@ mod tests {
         let source = r#"
             protocol TEST {
                 version 1
-
                 message DATA {
                     value: UNKNOWN @ 1
                 }
@@ -214,7 +211,6 @@ mod tests {
         let source = r#"
             protocol TEST {
                 version 1
-
                 message DATA {
                     value: UINT32 @ 0
                 }
@@ -226,7 +222,47 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|error| { error.message.contains("field IDs must be positive") })
+                .any(|error| { error.message.contains("invalid field number 0") })
+        );
+    }
+
+    #[test]
+    fn rejects_reserved_field_ids() {
+        let source = r#"
+            protocol TEST {
+                version 1
+                message DATA {
+                    value: UINT32 @ 19000
+                }
+            }
+        "#;
+
+        let errors = analyze_source(source).unwrap_err();
+
+        assert!(
+            errors
+                .iter()
+                .any(|error| { error.message.contains("field number 19000 is reserved") })
+        );
+    }
+
+    #[test]
+    fn rejects_field_ids_above_protocol_limit() {
+        let source = r#"
+            protocol TEST {
+                version 1
+                message DATA {
+                    value: UINT32 @ 536870912
+                }
+            }
+        "#;
+
+        let errors = analyze_source(source).unwrap_err();
+
+        assert!(
+            errors
+                .iter()
+                .any(|error| { error.message.contains("536870912") })
         );
     }
 
@@ -252,11 +288,9 @@ mod tests {
         let source = r#"
             protocol TEST {
                 version 1
-
                 message FIRST {
                     value: UINT32 @ 1
                 }
-
                 message SECOND {
                     value: TEXT @ 1
                 }
@@ -271,7 +305,6 @@ mod tests {
         let source = r#"
             protocol TYPES {
                 version 1
-
                 message DATA {
                     a: UINT8 @ 1
                     b: UINT16 @ 2

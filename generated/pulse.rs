@@ -10,9 +10,113 @@ pub struct Connect {
     pub username: String,
 }
 
+impl Connect {
+    pub fn encode(
+        &self
+    ) -> Result<Vec<u8>, ::qorva::wire::WireError> {
+        let mut output = Vec::new();
+
+        ::qorva::wire::write_varint_field(
+        &mut output, 1, self.client_id as u64
+        )?;
+        ::qorva::wire::write_bytes_field(
+        &mut output, 2, self.username.as_bytes()
+        )?;
+
+        Ok(output)
+    }
+
+    pub fn decode(
+        input: &[u8]
+    ) -> Result<Self, ::qorva::wire::WireError> {
+        use ::qorva::wire::{expect_wire_type, WireReader, WireType};
+
+        let mut reader = WireReader::new(input);
+        let mut client_id: Option<u64> = None;
+        let mut username: Option<String> = None;
+
+        while let Some(tag) = reader.read_tag()? {
+            match tag.field_number {
+                1 => {
+                    expect_wire_type(
+                        tag, WireType::Varint
+                    )?;
+                    client_id = Some(reader.read_varint()?);
+                }
+                2 => {
+                    expect_wire_type(
+                        tag, WireType::LengthDelimited
+                    )?;
+                    username = Some(String::from_utf8(
+                    reader.read_length_delimited()?.to_vec()
+                ).map_err(|_| ::qorva::wire::WireError::InvalidUtf8 {
+                    field_number: 2,
+                })?);
+                }
+                _ => reader.skip_value(tag.wire_type)?,
+            }
+        }
+
+        Ok(Self {
+            client_id: client_id.unwrap_or_default(),
+            username: username.unwrap_or_default(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Response {
     pub session_id: u64,
     pub accepted: bool,
+}
+
+impl Response {
+    pub fn encode(
+        &self
+    ) -> Result<Vec<u8>, ::qorva::wire::WireError> {
+        let mut output = Vec::new();
+
+        ::qorva::wire::write_varint_field(
+        &mut output, 1, self.session_id as u64
+        )?;
+        ::qorva::wire::write_varint_field(
+        &mut output, 2, u64::from(self.accepted)
+        )?;
+
+        Ok(output)
+    }
+
+    pub fn decode(
+        input: &[u8]
+    ) -> Result<Self, ::qorva::wire::WireError> {
+        use ::qorva::wire::{expect_wire_type, WireReader, WireType};
+
+        let mut reader = WireReader::new(input);
+        let mut session_id: Option<u64> = None;
+        let mut accepted: Option<bool> = None;
+
+        while let Some(tag) = reader.read_tag()? {
+            match tag.field_number {
+                1 => {
+                    expect_wire_type(
+                        tag, WireType::Varint
+                    )?;
+                    session_id = Some(reader.read_varint()?);
+                }
+                2 => {
+                    expect_wire_type(
+                        tag, WireType::Varint
+                    )?;
+                    accepted = Some(reader.read_varint()? != 0);
+                }
+                _ => reader.skip_value(tag.wire_type)?,
+            }
+        }
+
+        Ok(Self {
+            session_id: session_id.unwrap_or_default(),
+            accepted: accepted.unwrap_or_default(),
+        })
+    }
 }
 
